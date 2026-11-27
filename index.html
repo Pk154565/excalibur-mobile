@@ -40,7 +40,16 @@
 // (niente "use strict": _buildHtml deve girare come nello script di Google)
 // ===== INIZIO _buildHtml (copia IDENTICA di apps_script_mobile.gs) =====
 function _buildHtml(dati) {
-  var oggi = new Date().toISOString().slice(0,10);
+  // 1.59: testo dei dati (nomi, note…) disinnescato prima di finire nell'HTML: un nome con dentro «<» resta testo
+  function esc(s) {
+    return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  }
+  // 1.59: la data del TELEFONO (toISOString è l'ora di Londra: tra mezzanotte e l'una «oggi» era ancora ieri)
+  function isoLoc(d) {
+    return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);
+  }
+  function traGiorni(n) { var d = new Date(); d.setDate(d.getDate()+n); return isoLoc(d); }
+  var oggi = isoLoc(new Date());
   var GIORNI = ['Dom','Lun','Mar','Mer','Gio','Ven','Sab'];
   var MESI   = ['gen','feb','mar','apr','mag','giu','lug','ago','set','ott','nov','dic'];
   var MESI_LUNGHI = ['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
@@ -50,8 +59,8 @@ function _buildHtml(dati) {
     return GIORNI[d.getDay()]+' '+d.getDate()+' '+MESI[d.getMonth()];
   }
   function fmtBreve(iso) {
-    var p = iso.split('-');
-    return p[2]+'/'+p[1]+'/'+p[0];
+    var p = String(iso).split('-');
+    return esc(p[2]+'/'+p[1]+'/'+p[0]);
   }
   function ospiti(p) {
     var s = p.adulti+' ad.';
@@ -68,7 +77,7 @@ function _buildHtml(dati) {
   function badge(p) {
     var cols = {BB:'#4CAF50',HB:'#2196F3',FB:'#FF9800',ALL:'#F44336'};
     var c = cols[p.trattamento] || '#9E9E9E';
-    return '<span style="background:'+c+';color:#fff;border-radius:4px;padding:1px 6px;font-size:11px;margin-left:4px">'+p.trattamento+'</span>';
+    return '<span style="background:'+c+';color:#fff;border-radius:4px;padding:1px 6px;font-size:11px;margin-left:4px">'+esc(p.trattamento)+'</span>';
   }
   function notti(p) {
     return Math.round((new Date(p.partenza+'T00:00:00')-new Date(p.arrivo+'T00:00:00'))/86400000);
@@ -78,11 +87,18 @@ function _buildHtml(dati) {
   var extraMap = {};
   (dati.extra_gior||[]).forEach(function(e) { extraMap[e.camera+'|'+e.data] = e.totale; });
 
+  // 1.59: UN periodo per tutte le schermate a giorni, quello dei dati (Excalibur 1.59: oggi -3 → +14).
+  // Dati di un Excalibur più vecchio senza range: oggi -3 → +7 come prima.
+  var rangeDA = dati.range_da || traGiorni(-3);
+  var rangeA  = dati.range_a  || traGiorni(7);
+  function periodo(da, a) {
+    return '<div style="font-size:13px;color:#555;margin-bottom:10px;font-weight:bold">Dal '+fmtData(da)+' al '+fmtData(a)+'</div>';
+  }
+  var htmlPeriodo = periodo(rangeDA, rangeA);
+  // 1.59: la lista delle prenotazioni arriva una volta sola («settimana»); fino alla 1.58 anche come «cerca»
+  var PREN = dati.cerca || dati.settimana || [];
+
   // ── SETTIMANA ──────────────────────────────────────────────────────────────
-  var dMin = new Date(); dMin.setDate(dMin.getDate()-3);
-  var dMax = new Date(); dMax.setDate(dMax.getDate()+7);
-  var rangeDA = dMin.toISOString().slice(0,10);
-  var rangeA  = dMax.toISOString().slice(0,10);
   var perGiorno = {};
   (dati.settimana||[]).forEach(function(p) {
     if(p.arrivo>=rangeDA && p.arrivo<=rangeA) {
@@ -103,22 +119,23 @@ function _buildHtml(dati) {
       : '<div style="background:#f0ece6;color:#555;padding:6px 12px;border-radius:8px 8px 0 0;font-size:13px;font-weight:bold">'+fmtData(g)+'</div>';
     var righe = '';
     gd.arrivi.forEach(function(p) {
-      var nota = p.note ? '<br><span style="color:#888;font-size:12px;font-style:italic">'+p.note+'</span>' : '';
+      var nota = p.note ? '<br><span style="color:#888;font-size:12px;font-style:italic">'+esc(p.note)+'</span>' : '';
       var extraTot = extraMap[p.camera+'|'+g];
-      var xb = extraTot ? ' <span style="background:#FF9800;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px">oggi €'+extraTot+'</span>' : '';
+      var xb = extraTot ? ' <span style="background:#FF9800;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px">oggi €'+esc(extraTot)+'</span>' : '';
       var tb = (parseFloat(p.extra_tot)||0)>0 ? ' <span style="background:#5C6BC0;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px">tot €'+(parseFloat(p.extra_tot)).toFixed(2)+'</span>' : '';
-      righe += '<div style="border-left:4px solid #4CAF50;padding:6px 10px;margin:4px 0;background:#fff"><b style="color:#2E7D32">ARRIVA</b> cam. <b>'+p.camera+'</b> — '+p.cliente+badge(p)+xb+tb+'<br><span style="color:#666;font-size:12px">'+ospiti(p)+' fino al '+fmtBreve(p.partenza)+'</span>'+nota+'</div>';
+      righe += '<div style="border-left:4px solid #4CAF50;padding:6px 10px;margin:4px 0;background:#fff"><b style="color:#2E7D32">ARRIVA</b> cam. <b>'+esc(p.camera)+'</b> — '+esc(p.cliente)+badge(p)+xb+tb+'<br><span style="color:#666;font-size:12px">'+ospiti(p)+' fino al '+fmtBreve(p.partenza)+'</span>'+nota+'</div>';
     });
     gd.partenze.forEach(function(p) {
-      var nota = p.note ? '<br><span style="color:#888;font-size:12px;font-style:italic">'+p.note+'</span>' : '';
+      var nota = p.note ? '<br><span style="color:#888;font-size:12px;font-style:italic">'+esc(p.note)+'</span>' : '';
       var extraTot = extraMap[p.camera+'|'+g];
-      var xb = extraTot ? ' <span style="background:#FF9800;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px">oggi €'+extraTot+'</span>' : '';
+      var xb = extraTot ? ' <span style="background:#FF9800;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px">oggi €'+esc(extraTot)+'</span>' : '';
       var tb = (parseFloat(p.extra_tot)||0)>0 ? ' <span style="background:#5C6BC0;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px">tot €'+(parseFloat(p.extra_tot)).toFixed(2)+'</span>' : '';
-      righe += '<div style="border-left:4px solid #F44336;padding:6px 10px;margin:4px 0;background:#fff"><b style="color:#C62828">PARTE</b> cam. <b>'+p.camera+'</b> — '+p.cliente+xb+tb+'<br><span style="color:#666;font-size:12px">arrivato il '+fmtBreve(p.arrivo)+'</span>'+nota+'</div>';
+      righe += '<div style="border-left:4px solid #F44336;padding:6px 10px;margin:4px 0;background:#fff"><b style="color:#C62828">PARTE</b> cam. <b>'+esc(p.camera)+'</b> — '+esc(p.cliente)+xb+tb+'<br><span style="color:#666;font-size:12px">arrivato il '+fmtBreve(p.arrivo)+'</span>'+nota+'</div>';
     });
     htmlSett += '<div style="margin-bottom:12px;border-radius:8px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.15)">'+hdr+'<div style="padding:6px 8px;background:#fafaf8">'+righe+'</div></div>';
   });
   if(!htmlSett) htmlSett = '<p style="color:#888;text-align:center">Nessun movimento.</p>';
+  htmlSett = htmlPeriodo + htmlSett;
 
   // ── IN CASA ────────────────────────────────────────────────────────────────
   var inCasa = (dati.in_casa||[]).slice().sort(function(a,b){return a.camera.localeCompare(b.camera);});
@@ -128,35 +145,38 @@ function _buildHtml(dati) {
   } else {
     htmlInCasa = '<div style="background:#fff;border-radius:8px;padding:8px 10px;margin-bottom:10px;box-shadow:0 1px 3px rgba(0,0,0,.12);font-size:13px;color:#555">Ospiti presenti: <b>'+inCasa.length+'</b></div>';
     inCasa.forEach(function(p) {
-      var nota = p.note ? '<div style="font-size:12px;color:#888;font-style:italic">'+p.note+'</div>' : '';
+      var nota = p.note ? '<div style="font-size:12px;color:#888;font-style:italic">'+esc(p.note)+'</div>' : '';
       var tb = (parseFloat(p.extra_tot)||0)>0 ? ' <span style="background:#5C6BC0;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px">tot €'+(parseFloat(p.extra_tot)).toFixed(2)+'</span>' : '';
-      htmlInCasa += '<div style="border-left:4px solid #2196F3;padding:6px 10px;margin-bottom:8px;background:#fff;border-radius:0 8px 8px 0;box-shadow:0 1px 3px rgba(0,0,0,.12)"><b>Cam. '+p.camera+'</b>'+badge(p)+tb+'<br><span style="font-size:13px">'+p.cliente+'</span><br><span style="color:#666;font-size:12px">'+ospiti(p)+' — '+fmtBreve(p.arrivo)+' → '+fmtBreve(p.partenza)+'</span>'+nota+'</div>';
+      htmlInCasa += '<div style="border-left:4px solid #2196F3;padding:6px 10px;margin-bottom:8px;background:#fff;border-radius:0 8px 8px 0;box-shadow:0 1px 3px rgba(0,0,0,.12)"><b>Cam. '+esc(p.camera)+'</b>'+badge(p)+tb+'<br><span style="font-size:13px">'+esc(p.cliente)+'</span><br><span style="color:#666;font-size:12px">'+ospiti(p)+' — '+fmtBreve(p.arrivo)+' → '+fmtBreve(p.partenza)+'</span>'+nota+'</div>';
     });
   }
 
   // ── LIBERE ────────────────────────────────────────────────────────────────
   var htmlLibere = '';
-  (dati.libere||[]).forEach(function(item) {
+  var libereDati = dati.libere||[];
+  libereDati.forEach(function(item) {
     var isOggi = item.data===oggi;
     var n = item.camere.length;
     var colHdr = isOggi ? '#D4845A' : '#7A8C5A';
     var label = isOggi ? 'OGGI — '+fmtData(item.data) : fmtData(item.data);
     var chips = item.camere.map(function(c){
-      return '<span style="display:inline-block;background:#E8F5E9;border:1px solid #A5D6A7;border-radius:4px;padding:2px 8px;margin:2px;font-size:13px;font-weight:bold">'+c+'</span>';
+      return '<span style="display:inline-block;background:#E8F5E9;border:1px solid #A5D6A7;border-radius:4px;padding:2px 8px;margin:2px;font-size:13px;font-weight:bold">'+esc(c)+'</span>';
     }).join('');
     htmlLibere += '<div style="margin-bottom:10px;border-radius:8px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.12)"><div style="background:'+colHdr+';color:#fff;padding:7px 12px;font-weight:bold;display:flex;justify-content:space-between"><span>'+label+'</span><span style="opacity:.85;font-size:13px">'+n+' libere</span></div><div style="padding:8px 10px;background:#fafaf8">'+chips+'</div></div>';
   });
   if(!htmlLibere) htmlLibere = '<p style="color:#888;text-align:center">Nessun dato.</p>';
+  // i giorni delle libere (Excalibur 1.58: da ieri, non dal periodo)
+  else htmlLibere = periodo(libereDati[0].data, libereDati[libereDati.length-1].data) + htmlLibere;
 
   // ── PLANNER ───────────────────────────────────────────────────────────────
   // Raggruppa per giorno di arrivo, solo prenotazioni non annullate
   var plannerGiorni = {};
-  (dati.cerca||[]).forEach(function(p) {
+  PREN.forEach(function(p) {
     if(p.esito==='ANNULLATA') return;
     if(!plannerGiorni[p.arrivo]) plannerGiorni[p.arrivo]=[];
     plannerGiorni[p.arrivo].push(p);
   });
-  var htmlPlanner = '<div style="font-size:12px;color:#888;margin-bottom:10px">Prenotazioni oggi -3gg → +7gg (non annullate)</div>';
+  var htmlPlanner = htmlPeriodo + '<div style="font-size:12px;color:#888;margin-bottom:10px">Chi è in hotel in questi giorni, per giorno di arrivo (non annullate)</div>';
   var giorniPlanner = Object.keys(plannerGiorni).sort();
   if(giorniPlanner.length===0) {
     htmlPlanner += '<p style="color:#888;text-align:center">Nessuna prenotazione.</p>';
@@ -168,35 +188,35 @@ function _buildHtml(dati) {
       var righe  = '';
       plannerGiorni[g].forEach(function(p) {
         var n = notti(p);
-        var nota = p.note ? '<span style="color:#888;font-size:11px"> | '+p.note+'</span>' : '';
+        var nota = p.note ? '<span style="color:#888;font-size:11px"> | '+esc(p.note)+'</span>' : '';
         var tb = (parseFloat(p.extra_tot)||0)>0 ? ' <span style="background:#5C6BC0;color:#fff;border-radius:4px;padding:1px 5px;font-size:10px">€'+(parseFloat(p.extra_tot)).toFixed(0)+'</span>' : '';
-        righe += '<div style="padding:5px 8px;margin:3px 0;background:#fff;border-radius:4px;font-size:13px"><b>'+p.camera+'</b> '+p.cliente+badge(p)+tb+' <span style="color:#888;font-size:11px">→ '+fmtBreve(p.partenza)+' ('+n+'n) '+ospiti(p)+'</span>'+nota+'</div>';
+        righe += '<div style="padding:5px 8px;margin:3px 0;background:#fff;border-radius:4px;font-size:13px"><b>'+esc(p.camera)+'</b> '+esc(p.cliente)+badge(p)+tb+' <span style="color:#888;font-size:11px">→ '+fmtBreve(p.partenza)+' ('+n+'n) '+ospiti(p)+'</span>'+nota+'</div>';
       });
       htmlPlanner += '<div style="margin-bottom:8px;border-radius:8px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.12)"><div style="background:'+colHdr+';color:#fff;padding:6px 12px;font-weight:bold;font-size:13px">'+fmtData(g)+' — '+plannerGiorni[g].length+' arrivi</div><div style="padding:4px 6px;background:#fafaf8">'+righe+'</div></div>';
     });
   }
 
   // ── PRENOTAZIONI ──────────────────────────────────────────────────────────
-  var prenFiltrate = (dati.cerca||[]).slice().sort(function(a,b){return a.arrivo<b.arrivo?-1:1;});
-  var htmlPren = '<div style="font-size:12px;color:#888;margin-bottom:8px">'+prenFiltrate.length+' prenotazioni (oggi -3gg → +7gg)</div>';
+  var prenFiltrate = PREN.slice().sort(function(a,b){return a.arrivo<b.arrivo?-1:1;});
+  var htmlPren = htmlPeriodo + '<div style="font-size:12px;color:#888;margin-bottom:8px">'+prenFiltrate.length+' prenotazioni in questi giorni</div>';
   prenFiltrate.forEach(function(p) {
     var isAnn = p.esito==='ANNULLATA';
     var border = isAnn ? '4px solid #9E9E9E' : '4px solid '+({BB:'#4CAF50',HB:'#2196F3',FB:'#FF9800',ALL:'#F44336'}[p.trattamento]||'#9E9E9E');
-    var nota = p.note ? '<div style="font-size:11px;color:#888;font-style:italic">Note recp: '+p.note+'</div>' : '';
-    var notaSala = p.note_sala ? '<div style="font-size:11px;color:#5C6BC0;font-style:italic">Sala: '+p.note_sala+'</div>' : '';
-    var visite = p.visite ? '<div style="font-size:11px;color:#7A8C5A">Visite: '+p.visite+'</div>' : '';
+    var nota = p.note ? '<div style="font-size:11px;color:#888;font-style:italic">Note recp: '+esc(p.note)+'</div>' : '';
+    var notaSala = p.note_sala ? '<div style="font-size:11px;color:#5C6BC0;font-style:italic">Sala: '+esc(p.note_sala)+'</div>' : '';
+    var visite = p.visite ? '<div style="font-size:11px;color:#7A8C5A">Visite: '+esc(p.visite)+'</div>' : '';
     var tb = (parseFloat(p.extra_tot)||0)>0 ? ' <span style="background:#5C6BC0;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px">extra tot €'+(parseFloat(p.extra_tot)).toFixed(2)+'</span>' : '';
     var annBadge = isAnn ? '<span style="background:#9E9E9E;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px;margin-left:4px">ANNULLATA</span>' : '';
     htmlPren += '<div style="border-left:'+border+';padding:6px 10px;margin-bottom:8px;background:#fff;border-radius:0 8px 8px 0;box-shadow:0 1px 3px rgba(0,0,0,.1)">'
-      + '<div><b>Cam. '+p.camera+'</b>'+badge(p)+tb+annBadge+'</div>'
-      + '<div style="font-size:13px">'+p.cliente+'</div>'
+      + '<div><b>Cam. '+esc(p.camera)+'</b>'+badge(p)+tb+annBadge+'</div>'
+      + '<div style="font-size:13px">'+esc(p.cliente)+'</div>'
       + '<div style="font-size:12px;color:#666">'+fmtBreve(p.arrivo)+' → '+fmtBreve(p.partenza)+' ('+notti(p)+'n) — '+ospiti(p)+'</div>'
       + nota+notaSala+visite+'</div>';
   });
 
-  // ── ARRIVI (prossimi 14gg) ────────────────────────────────────────────────
+  // ── ARRIVI (nel periodo) ──────────────────────────────────────────────────
   var arriviGiorni = {};
-  (dati.cerca||[]).forEach(function(p) {
+  PREN.forEach(function(p) {
     if(p.arrivo<rangeDA || p.arrivo>rangeA) return;
     if(!arriviGiorni[p.arrivo]) arriviGiorni[p.arrivo]=[];
     arriviGiorni[p.arrivo].push(p);
@@ -212,24 +232,26 @@ function _buildHtml(dati) {
       var righe  = '';
       arriviGiorni[g].forEach(function(p) {
         var isAnn = p.esito==='ANNULLATA';
-        var nota = p.note ? '<br><span style="font-size:11px;color:#888">'+p.note+'</span>' : '';
-        var notaSala = p.note_sala ? '<br><span style="font-size:11px;color:#5C6BC0">Sala: '+p.note_sala+'</span>' : '';
-        var visite = p.visite ? '<br><span style="font-size:11px;color:#7A8C5A">Visite: '+p.visite+'</span>' : '';
+        var nota = p.note ? '<br><span style="font-size:11px;color:#888">'+esc(p.note)+'</span>' : '';
+        var notaSala = p.note_sala ? '<br><span style="font-size:11px;color:#5C6BC0">Sala: '+esc(p.note_sala)+'</span>' : '';
+        var visite = p.visite ? '<br><span style="font-size:11px;color:#7A8C5A">Visite: '+esc(p.visite)+'</span>' : '';
         var bg = isAnn ? '#F5F5F5' : '#fff';
         righe += '<div style="padding:6px 8px;margin:3px 0;background:'+bg+';border-radius:4px;font-size:13px">'
-          + '<b>Cam. '+p.camera+'</b>'+badge(p)+(isAnn?'<span style="background:#9E9E9E;color:#fff;border-radius:4px;padding:1px 5px;font-size:10px;margin-left:4px">ANN</span>':'')+'<br>'
-          + p.cliente+' <span style="color:#666;font-size:12px">'+ospiti(p)+' — '+notti(p)+'n → '+fmtBreve(p.partenza)+'</span>'
+          + '<b>Cam. '+esc(p.camera)+'</b>'+badge(p)+(isAnn?'<span style="background:#9E9E9E;color:#fff;border-radius:4px;padding:1px 5px;font-size:10px;margin-left:4px">ANN</span>':'')+'<br>'
+          + esc(p.cliente)+' <span style="color:#666;font-size:12px">'+ospiti(p)+' — '+notti(p)+'n → '+fmtBreve(p.partenza)+'</span>'
           + nota+notaSala+visite+'</div>';
       });
       htmlArrivi += '<div style="margin-bottom:10px;border-radius:8px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.12)"><div style="background:'+colHdr+';color:#fff;padding:7px 12px;font-weight:bold">'+fmtData(g)+' — '+arriviGiorni[g].length+' arrivi</div><div style="padding:4px 6px;background:#fafaf8">'+righe+'</div></div>';
     });
   }
 
+  htmlArrivi = htmlPeriodo + htmlArrivi;
+
   // ── MINICLUB (era «Bambini») ─────────────────────────────────────────────
   // 1.56: tot = bambini di ogni età; b12p = oltre 12 anni; bnd = età non scritta o 0 anni
-  var rangeLabel = fmtBreve(rangeDA)+' — '+fmtBreve(rangeA);
-  var htmlBambini = '<div style="font-size:13px;color:#555;margin-bottom:10px;font-weight:bold">'+rangeLabel+'</div>';
-  var rigBam = (dati.bambini||[]).filter(function(r){return r.tot>0;});
+  // 1.59: tutti i giorni del periodo, anche quelli senza bambini (prima sparivano)
+  var htmlBambini = htmlPeriodo;
+  var rigBam = dati.bambini||[];
   if(rigBam.length===0) {
     htmlBambini += '<p style="color:#888;text-align:center">Nessun bambino nel periodo.</p>';
   } else {
@@ -253,8 +275,9 @@ function _buildHtml(dati) {
   }
 
   // ── RISTORANTE ────────────────────────────────────────────────────────────
-  var htmlRist = '<div style="font-size:13px;color:#555;margin-bottom:10px;font-weight:bold">'+rangeLabel+'</div>';
-  var rigRist = (dati.ristorante||[]).filter(function(r){return r.col>0||r.pran>0||r.cena>0;});
+  // 1.59: tutti i giorni del periodo, anche quelli a zero (prima sparivano)
+  var htmlRist = htmlPeriodo;
+  var rigRist = dati.ristorante||[];
   if(rigRist.length===0) {
     htmlRist += '<p style="color:#888;text-align:center">Nessun dato pasti nel periodo.</p>';
   } else {
@@ -263,8 +286,7 @@ function _buildHtml(dati) {
       + '<th style="background:#FFF9C4;padding:8px;font-size:13px">Colazione</th>'
       + '<th style="background:#C8E6C9;padding:8px;font-size:13px">Pranzo</th>'
       + '<th style="background:#BBDEFB;padding:8px;font-size:13px">Cena</th></tr></thead><tbody>';
-    (dati.ristorante||[]).forEach(function(r,i) {
-      if(r.col===0 && r.pran===0 && r.cena===0) return;
+    rigRist.forEach(function(r,i) {
       var isOggi = r.data===oggi;
       var bg = isOggi ? '#FFF3E0' : (i%2===0?'#fafaf8':'#fff');
       htmlRist += '<tr style="background:'+bg+'"><td style="padding:6px 8px;font-size:13px'+(isOggi?';font-weight:bold':'')+'">'+fmtData(r.data)+'</td>'
@@ -277,7 +299,7 @@ function _buildHtml(dati) {
 
   // ── VISITE ────────────────────────────────────────────────────────────────
   var htmlVisite = '';
-  var prenVisite = (dati.cerca||[]).filter(function(p){return p.visite && p.visite.trim();})
+  var prenVisite = PREN.filter(function(p){return p.visite && p.visite.trim();})
     .sort(function(a,b){return a.arrivo<b.arrivo?-1:1;});
   if(prenVisite.length===0) {
     htmlVisite = '<p style="color:#888;text-align:center">Nessuna visita nel periodo.</p>';
@@ -295,39 +317,43 @@ function _buildHtml(dati) {
     Object.values(gruppiVisite).sort(function(a,b){return a.arrivo<b.arrivo?-1:1;}).forEach(function(g,i) {
       var bg = i%2===0?'#fff':'#f5f5f5';
       htmlVisite += '<div style="padding:8px 10px;margin-bottom:8px;background:'+bg+';border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.1);border-left:4px solid #7A8C5A">'
-        + '<div style="font-size:13px;font-weight:bold">'+g.cliente+'</div>'
-        + '<div style="font-size:12px;color:#666">'+fmtBreve(g.arrivo)+' → '+fmtBreve(g.partenza)+' | Cam. '+g.camere.join('/')+'</div>'
+        + '<div style="font-size:13px;font-weight:bold">'+esc(g.cliente)+'</div>'
+        + '<div style="font-size:12px;color:#666">'+fmtBreve(g.arrivo)+' → '+fmtBreve(g.partenza)+' | Cam. '+esc(g.camere.join('/'))+'</div>'
         + '<div style="font-size:12px;color:#555">'+g.adulti+' ad. '+(g.bambini>0?'+ '+g.bambini+' bam.':'')+'</div>'
-        + '<div style="font-size:13px;color:#D4845A;margin-top:4px">'+g.visite+'</div>'
+        + '<div style="font-size:13px;color:#D4845A;margin-top:4px">'+esc(g.visite)+'</div>'
         + '</div>';
     });
   }
 
+  htmlVisite = htmlPeriodo + htmlVisite;
+
   // ── EXTRA ────────────────────────────────────────────────────────────────
   var htmlExtra = '';
   var extraList = (dati.extra_gior||[]).slice().sort(function(a,b){return a.data<b.data?-1:1;});
-  // + extra soggiorno da cerca
-  var prenConExtra = (dati.cerca||[]).filter(function(p){return (parseFloat(p.extra_tot)||0)>0;}).sort(function(a,b){return a.camera.localeCompare(b.camera);});
+  // + extra soggiorno delle prenotazioni del periodo
+  var prenConExtra = PREN.filter(function(p){return (parseFloat(p.extra_tot)||0)>0;}).sort(function(a,b){return a.camera.localeCompare(b.camera);});
   if(extraList.length===0 && prenConExtra.length===0) {
     htmlExtra = '<p style="color:#888;text-align:center">Nessun extra nel periodo.</p>';
   } else {
     if(extraList.length>0) {
-      htmlExtra += '<div style="font-weight:bold;font-size:13px;color:#555;margin-bottom:6px">Extra giornalieri (settimana)</div>';
+      htmlExtra += '<div style="font-weight:bold;font-size:13px;color:#555;margin-bottom:6px">Extra giornalieri (periodo)</div>';
       extraList.forEach(function(e) {
         htmlExtra += '<div style="display:flex;justify-content:space-between;padding:6px 10px;margin-bottom:4px;background:#fff;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.1)">'
-          + '<span style="font-size:13px"><b>Cam. '+e.camera+'</b> — '+fmtData(e.data)+'</span>'
-          + '<span style="font-weight:bold;color:#FF9800">€'+e.totale+'</span></div>';
+          + '<span style="font-size:13px"><b>Cam. '+esc(e.camera)+'</b> — '+fmtData(e.data)+'</span>'
+          + '<span style="font-weight:bold;color:#FF9800">€'+esc(e.totale)+'</span></div>';
       });
     }
     if(prenConExtra.length>0) {
       htmlExtra += '<div style="font-weight:bold;font-size:13px;color:#555;margin:12px 0 6px">Extra soggiorno (periodo)</div>';
       prenConExtra.forEach(function(p) {
         htmlExtra += '<div style="display:flex;justify-content:space-between;padding:6px 10px;margin-bottom:4px;background:#fff;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.1)">'
-          + '<span style="font-size:13px"><b>Cam. '+p.camera+'</b> '+p.cliente+' <span style="color:#888;font-size:11px">'+fmtBreve(p.arrivo)+'-'+fmtBreve(p.partenza)+'</span></span>'
+          + '<span style="font-size:13px"><b>Cam. '+esc(p.camera)+'</b> '+esc(p.cliente)+' <span style="color:#888;font-size:11px">'+fmtBreve(p.arrivo)+'-'+fmtBreve(p.partenza)+'</span></span>'
           + '<span style="font-weight:bold;color:#5C6BC0">€'+(parseFloat(p.extra_tot)).toFixed(2)+'</span></div>';
       });
     }
   }
+
+  htmlExtra = htmlPeriodo + htmlExtra;
 
   // ── TOUR OPERATOR ─────────────────────────────────────────────────────────
   var htmlTO = '';
@@ -339,14 +365,14 @@ function _buildHtml(dati) {
     // Evento principale (primo della lista)
     var ev = toEventi[0];
     htmlTO += '<div style="background:#D4845A;color:#fff;border-radius:8px;padding:10px 14px;margin-bottom:12px">'
-      + '<div style="font-size:15px;font-weight:bold">'+ev.nome+'</div>'
-      + '<div style="font-size:12px;opacity:.9">'+(ev.data_inizio?fmtBreve(ev.data_inizio):'')+' → '+(ev.data_fine?fmtBreve(ev.data_fine):'')+' | Stato: '+(ev.stato||'aperto')+'</div>'
-      + (ev.note?'<div style="font-size:12px;margin-top:4px;opacity:.85">'+ev.note+'</div>':'')
+      + '<div style="font-size:15px;font-weight:bold">'+esc(ev.nome)+'</div>'
+      + '<div style="font-size:12px;opacity:.9">'+(ev.data_inizio?fmtBreve(ev.data_inizio):'')+' → '+(ev.data_fine?fmtBreve(ev.data_fine):'')+' | Stato: '+esc(ev.stato||'aperto')+'</div>'
+      + (ev.note?'<div style="font-size:12px;margin-top:4px;opacity:.85">'+esc(ev.note)+'</div>':'')
       + '</div>';
 
     if(toEventi.length>1) {
       htmlTO += '<div style="font-size:12px;color:#888;margin-bottom:10px">Altri eventi: ';
-      toEventi.slice(1).forEach(function(e){ htmlTO += '<span style="margin-right:8px">'+e.nome+'</span>'; });
+      toEventi.slice(1).forEach(function(e){ htmlTO += '<span style="margin-right:8px">'+esc(e.nome)+'</span>'; });
       htmlTO += '</div>';
     }
 
@@ -355,13 +381,13 @@ function _buildHtml(dati) {
     } else {
       toPren.forEach(function(p) {
         var conf = p.confermata ? '<span style="background:#4CAF50;color:#fff;border-radius:4px;padding:1px 5px;font-size:10px;margin-left:4px">CONF</span>' : '<span style="background:#FF9800;color:#fff;border-radius:4px;padding:1px 5px;font-size:10px;margin-left:4px">DA CONF</span>';
-        var camAss = p.camera_assegnata ? ' → cam. <b>'+p.camera_assegnata+'</b>' : '';
-        var nota = p.note ? '<div style="font-size:11px;color:#888">'+p.note+'</div>' : '';
-        var visite = p.visite ? '<div style="font-size:11px;color:#7A8C5A">Visite: '+p.visite+'</div>' : '';
+        var camAss = p.camera_assegnata ? ' → cam. <b>'+esc(p.camera_assegnata)+'</b>' : '';
+        var nota = p.note ? '<div style="font-size:11px;color:#888">'+esc(p.note)+'</div>' : '';
+        var visite = p.visite ? '<div style="font-size:11px;color:#7A8C5A">Visite: '+esc(p.visite)+'</div>' : '';
         htmlTO += '<div style="padding:7px 10px;margin-bottom:6px;background:#fff;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.1);border-left:4px solid #D4845A">'
-          + '<div style="font-size:13px;font-weight:bold">'+p.nome+conf+camAss+'</div>'
-          + '<div style="font-size:12px;color:#666">'+(p.arrivo?fmtBreve(p.arrivo):'')+' → '+(p.partenza?fmtBreve(p.partenza):'')+' | '+p.tipo_camera+' x'+p.n_camere+' | '+p.trattamento+'</div>'
-          + '<div style="font-size:12px;color:#555">'+p.n_ospiti+' ospiti — '+(p.prezzo_concordato>0?'€'+p.prezzo_concordato:'prezzo non impostato')+'</div>'
+          + '<div style="font-size:13px;font-weight:bold">'+esc(p.nome)+conf+camAss+'</div>'
+          + '<div style="font-size:12px;color:#666">'+(p.arrivo?fmtBreve(p.arrivo):'')+' → '+(p.partenza?fmtBreve(p.partenza):'')+' | '+esc(p.tipo_camera)+' x'+esc(p.n_camere)+' | '+esc(p.trattamento)+'</div>'
+          + '<div style="font-size:12px;color:#555">'+esc(p.n_ospiti)+' ospiti — '+(p.prezzo_concordato>0?'€'+esc(p.prezzo_concordato):'prezzo non impostato')+'</div>'
           + nota+visite+'</div>';
       });
     }
@@ -392,7 +418,7 @@ function _buildHtml(dati) {
       if((c.cons_costo||0)>0)
         righe += '<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #f0ece6"><span style="color:#555;font-size:13px">Consumazioni</span><span style="font-size:13px">€'+parseFloat(c.cons_costo).toFixed(2)+'</span></div>';
       if((c.extra_manuale||0)>0) {
-        var notaExtra = c.extra_manuale_note ? ' <span style="color:#888;font-size:11px">('+c.extra_manuale_note+')</span>' : '';
+        var notaExtra = c.extra_manuale_note ? ' <span style="color:#888;font-size:11px">('+esc(c.extra_manuale_note)+')</span>' : '';
         righe += '<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #f0ece6"><span style="color:#555;font-size:13px">Extra'+notaExtra+'</span><span style="font-size:13px">€'+parseFloat(c.extra_manuale).toFixed(2)+'</span></div>';
       }
       if((c.late_checkout_costo||0)>0)
@@ -402,7 +428,7 @@ function _buildHtml(dati) {
       righe += '<div style="display:flex;justify-content:space-between;padding:6px 0;margin-top:2px"><span style="font-weight:bold;font-size:14px">TOTALE</span><span style="font-weight:bold;font-size:16px;color:#D4845A">€'+parseFloat(c.totale_con_ts).toFixed(2)+'</span></div>';
       htmlConti += '<div style="border-left:4px solid '+borderCol+';background:#fff;border-radius:0 10px 10px 0;margin-bottom:12px;box-shadow:0 1px 4px rgba(0,0,0,.12)">'
         + '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid #f0ece6">'
-        + '<div><b style="font-size:15px">Cam. '+c.camera+'</b> <span style="font-size:13px;color:#555">'+c.cliente+'</span></div>'
+        + '<div><b style="font-size:15px">Cam. '+esc(c.camera)+'</b> <span style="font-size:13px;color:#555">'+esc(c.cliente)+'</span></div>'
         + statoBadge+'</div>'
         + '<div style="padding:6px 12px">'+righe+'</div>'
         + '</div>';
@@ -419,7 +445,7 @@ function _buildHtml(dati) {
   var totAdulti     = inCasaNA.reduce(function(s,p){return s+(p.adulti||0);},0);
   var totBam        = inCasaNA.reduce(function(s,p){return s+bam(p);},0);   // 1.56: di ogni età
   var pastiOggi     = (dati.ristorante||[]).find(function(r){return r.data===oggi;})||{col:0,pran:0,cena:0};
-  var domaniStr     = (function(){var d=new Date(oggi);d.setDate(d.getDate()+1);return d.toISOString().slice(0,10);})();
+  var domaniStr     = traGiorni(1);
   var pastiDomani   = (dati.ristorante||[]).find(function(r){return r.data===domaniStr;})||{col:0,pran:0,cena:0};
 
   var htmlNA = '';
@@ -433,7 +459,7 @@ function _buildHtml(dati) {
   // lista camere libere
   if(libereOggi && libereOggi.camere.length>0) {
     var chipsLibere = libereOggi.camere.map(function(c){
-      return '<span style="display:inline-block;background:#E8F5E9;border:1px solid #A5D6A7;border-radius:4px;padding:2px 9px;margin:3px 2px;font-size:14px;font-weight:bold">'+c+'</span>';
+      return '<span style="display:inline-block;background:#E8F5E9;border:1px solid #A5D6A7;border-radius:4px;padding:2px 9px;margin:3px 2px;font-size:14px;font-weight:bold">'+esc(c)+'</span>';
     }).join('');
     htmlNA += '<div style="background:#fff;border-radius:8px;padding:10px 12px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.12)">'
       + '<div style="font-weight:bold;font-size:13px;color:#7A8C5A;margin-bottom:6px">Camere libere</div>'
@@ -471,7 +497,7 @@ function _buildHtml(dati) {
     inCasaNA.forEach(function(p) {
       var tb = (parseFloat(p.extra_tot)||0)>0 ? ' <span style="background:#5C6BC0;color:#fff;border-radius:4px;padding:1px 5px;font-size:10px">€'+(parseFloat(p.extra_tot)).toFixed(2)+'</span>' : '';
       htmlNA += '<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 10px;margin-bottom:4px;background:#fff;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.1)">'
-        + '<div><b>Cam. '+p.camera+'</b>'+badge(p)+tb+'<div style="font-size:12px;color:#555">'+p.cliente+'</div></div>'
+        + '<div><b>Cam. '+esc(p.camera)+'</b>'+badge(p)+tb+'<div style="font-size:12px;color:#555">'+esc(p.cliente)+'</div></div>'
         + '<div style="text-align:right;font-size:11px;color:#888">→ '+fmtBreve(p.partenza)+'</div>'
         + '</div>';
     });
@@ -480,10 +506,10 @@ function _buildHtml(dati) {
   if(arriviOggi.length>0) {
     htmlNA += '<div style="font-weight:bold;font-size:13px;color:#2E7D32;margin:10px 0 6px">Arrivi di oggi</div>';
     arriviOggi.forEach(function(p) {
-      var nota = p.note ? '<div style="font-size:11px;color:#888;font-style:italic">'+p.note+'</div>' : '';
+      var nota = p.note ? '<div style="font-size:11px;color:#888;font-style:italic">'+esc(p.note)+'</div>' : '';
       htmlNA += '<div style="border-left:4px solid #4CAF50;padding:6px 10px;margin-bottom:4px;background:#fff;border-radius:0 8px 8px 0;box-shadow:0 1px 3px rgba(0,0,0,.1)">'
-        + '<b>Cam. '+p.camera+'</b>'+badge(p)+'<br>'
-        + '<span style="font-size:13px">'+p.cliente+'</span>'
+        + '<b>Cam. '+esc(p.camera)+'</b>'+badge(p)+'<br>'
+        + '<span style="font-size:13px">'+esc(p.cliente)+'</span>'
         + '<div style="font-size:12px;color:#666">'+ospiti(p)+' — '+notti(p)+'n → '+fmtBreve(p.partenza)+'</div>'
         + nota+'</div>';
     });
@@ -493,8 +519,8 @@ function _buildHtml(dati) {
     htmlNA += '<div style="font-weight:bold;font-size:13px;color:#C62828;margin:10px 0 6px">Partenze di oggi</div>';
     partenzeOggi.forEach(function(p) {
       htmlNA += '<div style="border-left:4px solid #F44336;padding:6px 10px;margin-bottom:4px;background:#fff;border-radius:0 8px 8px 0;box-shadow:0 1px 3px rgba(0,0,0,.1)">'
-        + '<b>Cam. '+p.camera+'</b>'+badge(p)+'<br>'
-        + '<span style="font-size:13px">'+p.cliente+'</span>'
+        + '<b>Cam. '+esc(p.camera)+'</b>'+badge(p)+'<br>'
+        + '<span style="font-size:13px">'+esc(p.cliente)+'</span>'
         + '<div style="font-size:12px;color:#666">'+ospiti(p)+' — arrivato il '+fmtBreve(p.arrivo)+'</div>'
         + '</div>';
     });
@@ -526,11 +552,11 @@ function _buildHtml(dati) {
       totOsp += r.osp_notti||0;
       nCamere = r.n_camere||nCamere;
       htmlAff += '<tr style="background:'+bg+(isCur?';font-weight:bold':'')+'">'
-        + '<td style="padding:5px 6px;font-size:12px">'+r.mese+' '+r.anno+'</td>'
+        + '<td style="padding:5px 6px;font-size:12px">'+esc(r.mese)+' '+esc(r.anno)+'</td>'
         + '<td style="padding:5px 4px;text-align:center;font-size:12px">'+r.cam_notti+'</td>'
         + '<td style="padding:5px 4px;text-align:center;font-size:12px">'+r.osp_notti+'</td>'
         + '<td style="padding:5px 4px;text-align:center;font-size:12px">'+(r.cam_notti>0?r.pct+'%':'—')+'</td>'
-        + '<td style="padding:5px 4px;text-align:center;font-size:11px;background:'+bgs+';color:'+fg+';font-weight:bold">'+(r.cam_notti>0?r.stato:'—')+'</td>'
+        + '<td style="padding:5px 4px;text-align:center;font-size:11px;background:'+bgs+';color:'+fg+';font-weight:bold">'+(r.cam_notti>0?esc(r.stato):'—')+'</td>'
         + '</tr>';
     });
     htmlAff += '<tr style="background:#E0E0E0;font-weight:bold">'
@@ -543,7 +569,8 @@ function _buildHtml(dati) {
   }
 
   // ── CERCA ────────────────────────────────────────────────────────────────
-  var cercaJson = JSON.stringify(dati.cerca||[]);
+  // dentro lo <script> della pagina: «<» scritto <, così un nome con dentro la chiusura dello script non la chiude
+  var cercaJson = JSON.stringify(PREN).replace(/</g,'\\u003c');
   var generatoEu = fmtBreve(dati.generato);
 
   // ── CSS ───────────────────────────────────────────────────────────────────
@@ -585,16 +612,17 @@ function _buildHtml(dati) {
     + '  if(id==="cerca") filtra();'
     + '}'
     + 'function tornaMenu(){mostra("menu-screen");}'
+    + 'function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}'
     + 'function filtra(){'
     + '  var q=document.getElementById("q").value.toLowerCase().trim();'
     + '  var c={BB:"#4CAF50",HB:"#2196F3",FB:"#FF9800",ALL:"#F44336"};'
-    + '  var res=q?CERCA.filter(function(p){return p.cliente.toLowerCase().indexOf(q)>=0||p.camera.toLowerCase().indexOf(q)>=0;}):CERCA;'
+    + '  var res=q?CERCA.filter(function(p){return String(p.cliente).toLowerCase().indexOf(q)>=0||String(p.camera).toLowerCase().indexOf(q)>=0;}):CERCA;'
     + '  document.getElementById("lista-cerca").innerHTML=res.slice(0,80).map(function(p){'
     + '    var col=c[p.trattamento]||"#9E9E9E";'
     + '    var n=Math.round((new Date(p.partenza+"T00:00:00")-new Date(p.arrivo+"T00:00:00"))/86400000);'
-    + '    var nota=p.note?"<div style=\\"font-size:11px;color:#888\\">"+p.note+"</div>":"";'
+    + '    var nota=p.note?"<div style=\\"font-size:11px;color:#888\\">"+esc(p.note)+"</div>":"";'
     + '    var ann=p.esito==="ANNULLATA"?"<span style=\\"background:#9E9E9E;color:#fff;border-radius:4px;padding:1px 5px;font-size:10px;margin-left:4px\\">ANN</span>":"";'
-    + '    return "<div class=\\"pren-card\\"><b>Cam. "+p.camera+"</b> <span style=\\"background:"+col+";color:#fff;border-radius:4px;padding:1px 6px;font-size:11px\\">"+p.trattamento+"</span>"+ann+"<div style=\\"font-size:13px\\">"+p.cliente+"</div><div style=\\"font-size:12px;color:#666\\">"+fmtB(p.arrivo)+" - "+fmtB(p.partenza)+" ("+n+"n) - "+p.adulti+" ad.</div>"+nota+"</div>";'
+    + '    return "<div class=\\"pren-card\\"><b>Cam. "+esc(p.camera)+"</b> <span style=\\"background:"+col+";color:#fff;border-radius:4px;padding:1px 6px;font-size:11px\\">"+esc(p.trattamento)+"</span>"+ann+"<div style=\\"font-size:13px\\">"+esc(p.cliente)+"</div><div style=\\"font-size:12px;color:#666\\">"+esc(fmtB(p.arrivo))+" - "+esc(fmtB(p.partenza))+" ("+n+"n) - "+esc(p.adulti)+" ad.</div>"+nota+"</div>";'
     + '  }).join("")||"<p style=\\"color:#888;text-align:center\\">Nessun risultato.</p>";'
     + '}'
     + '<\/script>';
