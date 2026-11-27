@@ -757,6 +757,7 @@ function disegna(dati) {
     document.body.removeChild(s);
   });
   window.dispatchEvent(new Event("DOMContentLoaded"));   // la pagina misura l'intestazione a quel segnale
+  conIndietro();
   disegnati = true;
   if (idAttiva && idAttiva !== "menu-screen" && $(idAttiva) && typeof window.mostra === "function") {
     if (q && $("q")) $("q").value = q;
@@ -764,6 +765,29 @@ function disegna(dati) {
     window.scrollTo(0, y);
   }
 }
+
+// ── tasto «indietro» del telefono (Moreno 27/11/2026: «se lo premo esce dall'app») ──
+// La pagina cambia schermata senza dirlo al browser: per il telefono «indietro» voleva dire uscire.
+// Ora, aperta una schermata, si segna un passo nella cronologia (stesso indirizzo, il # non cambia):
+// «indietro» torna al menu; dal menu, «indietro» esce come prima. mostra() si riscrive a ogni disegno.
+function conIndietro() {
+  var orig = window.mostra;
+  if (typeof orig !== "function" || orig.conIndietro) return;
+  var nuova = function (id) {
+    orig(id);
+    var passo = !!(history.state && history.state.schermata);
+    if (id !== "menu-screen" && !passo) history.pushState({ schermata: 1 }, "");
+    else if (id === "menu-screen" && passo) history.back();     // «← Menu»: si toglie il passo
+  };
+  nuova.conIndietro = true;
+  window.mostra = nuova;
+}
+window.addEventListener("popstate", function () {
+  var m = $("menu-screen");
+  if (m && !m.classList.contains("active") && typeof window.mostra === "function") window.mostra("menu-screen");
+});
+// Pagina ricaricata mentre era aperta una schermata: si riparte dal menu, senza passo segnato.
+if (history.state && history.state.schermata) history.replaceState(null, "");
 
 // ── lettura dei dati ──
 var inCorso = false, ultimoGiro = 0;
